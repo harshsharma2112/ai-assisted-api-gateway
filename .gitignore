@@ -1,0 +1,6 @@
+snapshot.txt
+snapshot.sh
+/gateway
+*.out
+config.local.json
+.DS_Store

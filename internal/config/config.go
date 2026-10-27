@@ -1,6 +1,10 @@
 package config
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 // Route maps a path prefix to an upstream service.
 type Route struct {
@@ -23,6 +27,11 @@ func (c Config) Validate() error {
 	}
 	if len(c.Routes) == 0 {
 		return errors.New("at least one route is required")
+	}
+	for _, r := range c.Routes {
+		if !strings.HasPrefix(r.PathPrefix, "/") {
+			return fmt.Errorf("route %q: path_prefix must start with \"/\"", r.Name)
+		}
 	}
 	return nil
 }

@@ -46,10 +46,103 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "upstream without scheme",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "localhost:9000"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "upstream without host",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "upstream bare hostname",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "localhost"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "upstream with wrong scheme",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "ftp://localhost:9000"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty upstream",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: ""},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid https upstream",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "https://example.com"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "duplicate route name",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+					{Name: "orders", PathPrefix: "/orders-archive", Upstream: "http://localhost:9002"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "duplicate path prefix",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+					{Name: "archive", PathPrefix: "/orders", Upstream: "http://localhost:9002"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "multiple valid routes",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+					{Name: "users", PathPrefix: "/users", Upstream: "http://localhost:9002"},
+				},
+			},
+			wantErr: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.cfg.Validate()
+			err := tt.cfg.Validate() //since validate is maethod  of config by default it get arguments no need to pass argument
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}

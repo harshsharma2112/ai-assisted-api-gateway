@@ -1,9 +1,11 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 )
 
@@ -54,4 +56,33 @@ func (c Config) Validate() error {
 		prefixes[r.PathPrefix] = true
 	}
 	return nil
+}
+
+// Right now, you have code that can validate a configuration if it is already loaded into your computer's memory.
+// But when your application first turns on (startup), that configuration is just sitting inside a text file (config.json) on the hard drive.
+// The Load(path) function is the missing bridge.
+//
+//	Its job is to go to the hard drive, read the file, turn the text into Go structures, and double-check it.
+//
+// Load reads, parses and validates the config file at path.
+func Load(path string) (Config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("open config: %w", err)
+	}
+	defer f.Close()
+
+	//• using a decoder reads the stream directly, which is faster and cleaner for configuration files.
+
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+
+	var cfg Config
+	if err := dec.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, fmt.Errorf("invalid config %q: %w", path, err)
+	}
+	return cfg, nil
 }

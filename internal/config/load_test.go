@@ -42,7 +42,7 @@ func TestLoadValid(t *testing.T) {
 
 }
 
-//cretaing differnt scenerio of dummy file and paasimg that in load main function
+// cretaing differnt scenerio of dummy file and paasimg that in load main function
 func TestLoadErrors(t *testing.T) {
 	tests := []struct {
 		name    string

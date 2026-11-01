@@ -1,3 +1,4 @@
+   > Scope source of truth: DESIGN.md. If this file disagrees with it, DESIGN.md wins.
 # DECISIONS
  
 A log of design decisions for the gateway. Each entry records what was decided, why, and what was given up, so I can explain it in an interview and so future chats do not relitigate it.

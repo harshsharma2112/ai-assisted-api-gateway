@@ -1,3 +1,4 @@
+   > Scope source of truth: DESIGN.md. If this file disagrees with it, DESIGN.md wins.
 # PROGRESS
 
 The current state of the build. Update this at the end of every working session and re-upload it to the Project. Each new chat starts from this file, because the assistant cannot see my repo.

@@ -1,3 +1,4 @@
+   > Scope source of truth: DESIGN.md. If this file disagrees with it, DESIGN.md wins.
 # AI-Assisted API Gateway
  
 A Go reverse-proxy API gateway that protects backend services with rate limiting and circuit breaking, and uses a separate analysis pipeline (statistical detection plus an LLM explainer) to spot abnormal traffic and feed bounded protective actions back into the gateway.

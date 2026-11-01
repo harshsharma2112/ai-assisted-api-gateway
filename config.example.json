@@ -1,0 +1,7 @@
+{
+  "listen_addr": ":8080",
+  "routes": [
+    { "name": "orders", "path_prefix": "/orders", "upstream": "http://localhost:9001" },
+    { "name": "users",  "path_prefix": "/users",  "upstream": "http://localhost:9002" }
+  ]
+}

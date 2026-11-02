@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
-	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/router"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
 )
 
 // statusClientClosedRequest is a nginx-style code for "the client went away".
@@ -22,7 +22,9 @@ type Options struct {
 	ResponseHeaderTimeout time.Duration
 }
 
-// New builds a handler that routes requests and forwards them to upstreams.
+// New builds a handler that forwards requests to the upstream of the route
+// found in the request context (set by middleware.ResolveRoute).
+// With no route in the context it answers 404.
 func New(routes []config.Route, opts Options) (http.Handler, error) {
 	if opts.ResponseHeaderTimeout <= 0 {
 		opts.ResponseHeaderTimeout = 10 * time.Second
@@ -37,14 +39,18 @@ func New(routes []config.Route, opts Options) (http.Handler, error) {
 		proxies[rt.Name] = newReverseProxy(target, opts)
 	}
 
-	rtr := router.New(routes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		route, ok := rtr.Match(r.URL.Path)
+		route, ok := middleware.RouteFromContext(r.Context())
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		proxies[route.Name].ServeHTTP(w, r)
+		p, ok := proxies[route.Name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		p.ServeHTTP(w, r)
 	}), nil
 }
 

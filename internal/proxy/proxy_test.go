@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/router"
 )
 
 func newProxy(t *testing.T, upstreamURL string, timeout time.Duration) http.Handler {
@@ -18,7 +20,7 @@ func newProxy(t *testing.T, upstreamURL string, timeout time.Duration) http.Hand
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
-	return h
+	return middleware.ResolveRoute(router.New(routes))(h)
 }
 
 type seen struct {

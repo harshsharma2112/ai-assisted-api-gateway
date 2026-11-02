@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -12,66 +13,96 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/proxy"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/router"
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// run wires everything together. It returns an error instead of exiting,
+// so deferred calls (like stop) always run before main exits.
+func run() error {
 	configPath := flag.String("config", "config.local.json", "path to the config file")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		log.Fatalf("load config: %v", err)
+		return fmt.Errorf("load config: %w", err)
 	}
-	fmt.Printf("loaded %d routes from %s\n", len(cfg.Routes), *configPath)
+	log.Printf("loaded %d routes from %s", len(cfg.Routes), *configPath)
 
-	handler, err := proxy.New(cfg.Routes, proxy.Options{})
+	proxyHandler, err := proxy.New(cfg.Routes, proxy.Options{})
 	if err != nil {
-		log.Fatalf("build proxy: %v", err)
+		return fmt.Errorf("build proxy: %w", err)
 	}
 
-	// Build the server. The timeouts protect it from slow or stuck clients.
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	reg := prometheus.NewRegistry()
+	metrics := middleware.NewMetrics(reg)
+
+	// Order matters: request id first (so everything can log it), then the route
+	// is resolved once, then logging and metrics see the route, then the proxy.
+	gateway := middleware.Chain(proxyHandler,
+		middleware.RequestID,
+		middleware.ResolveRoute(router.New(cfg.Routes)),
+		middleware.Logging(logger),
+		metrics.Middleware(),
+	)
+
+	// /metrics is served directly and never proxied or counted.
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.Handle("/", gateway)
+
 	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           handler,
+		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,  // max time for a client to send its request headers
 		IdleTimeout:       60 * time.Second, // close keep-alive connections that sit unused
 	}
 
-	// Graceful shutdown: ctx is cancelled on Ctrl+C or SIGTERM.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Open the port first, so a busy port fails right here and "listening" is never logged too early.
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
-		log.Fatalf("listen: %v", err)
+		return fmt.Errorf("listen: %w", err)
 	}
+	log.Printf("gateway listening on %s", ln.Addr())
 
-	// Serve in a goroutine. main owns it, and srv.Shutdown is its stop condition.
-	// The channel has size 1 so the goroutine can always finish, even if nobody reads it.
+	if err := serve(ctx, srv, ln, 10*time.Second); err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+	log.Println("stopped cleanly")
+	return nil
+}
+
+// serve runs srv on ln until ctx is cancelled, then shuts down gracefully.
+// In-flight requests get up to shutdownTimeout to finish.
+func serve(ctx context.Context, srv *http.Server, ln net.Listener, shutdownTimeout time.Duration) error {
+	// Buffered with size 1 so the goroutine can always finish, even if nobody reads the channel.
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- srv.Serve(ln)
 	}()
-	log.Printf("gateway listening on %s", ln.Addr())
 
 	select {
 	case err := <-errCh:
 		// The server stopped on its own, before any shutdown signal.
-		log.Fatalf("server failed: %v", err)
-
+		return err
 	case <-ctx.Done():
 		log.Println("shutting down")
-		// Fresh context with a 10 second deadline. ctx is already cancelled, so it can't be reused.
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// Fresh context: ctx is already cancelled, so it can't give the shutdown a deadline.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
-
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("shutdown: %v", err)
-			return
-		}
-		log.Println("stopped cleanly")
+		return srv.Shutdown(shutdownCtx)
 	}
 }

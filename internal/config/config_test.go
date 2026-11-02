@@ -1,6 +1,8 @@
 package config
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestValidate(t *testing.T) {
 	tests := []struct {
@@ -138,6 +140,39 @@ func TestValidate(t *testing.T) {
 				},
 			},
 			wantErr: false,
+		},
+		{
+			name: "valid rate limit",
+			cfg: Config{
+				ListenAddr: ":8080",
+				RateLimit:  &RateLimit{RatePerSecond: 5, Burst: 10},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "rate limit with zero rate",
+			cfg: Config{
+				ListenAddr: ":8080",
+				RateLimit:  &RateLimit{RatePerSecond: 0, Burst: 10},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "rate limit with zero burst",
+			cfg: Config{
+				ListenAddr: ":8080",
+				RateLimit:  &RateLimit{RatePerSecond: 5, Burst: 0},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
 		},
 	}
 	for _, tt := range tests {

@@ -18,8 +18,15 @@ type Route struct {
 
 // Config is the gateway's top-level configuration.
 type Config struct {
-	ListenAddr string  `json:"listen_addr"`
-	Routes     []Route `json:"routes"`
+	ListenAddr string     `json:"listen_addr"`
+	RateLimit  *RateLimit `json:"rate_limit,omitempty"`
+	Routes     []Route    `json:"routes"`
+}
+
+// RateLimit configures per-client rate limiting. It is optional.
+type RateLimit struct {
+	RatePerSecond float64 `json:"rate_per_second"`
+	Burst         int     `json:"burst"`
 }
 
 // Validate reports whether the configuration is usable.
@@ -29,6 +36,14 @@ func (c Config) Validate() error {
 	}
 	if len(c.Routes) == 0 {
 		return errors.New("at least one route is required")
+	}
+	if rl := c.RateLimit; rl != nil {
+		if rl.RatePerSecond <= 0 {
+			return errors.New("rate_limit.rate_per_second must be greater than 0")
+		}
+		if rl.Burst < 1 {
+			return errors.New("rate_limit.burst must be at least 1")
+		}
 	}
 	names := make(map[string]bool)
 	prefixes := make(map[string]bool)

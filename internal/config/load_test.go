@@ -83,3 +83,20 @@ func TestLoadMissingFile(t *testing.T) {
 		t.Errorf("Load(%q) error = nil, want an error", path)
 	}
 }
+
+func TestLoadRateLimit(t *testing.T) {
+	content := `{
+  "listen_addr": ":8080",
+  "rate_limit": {"rate_per_second": 5, "burst": 10},
+  "routes": [
+    {"name": "orders", "path_prefix": "/orders", "upstream": "http://localhost:9001"}
+  ]
+}`
+	cfg, err := Load(writeConfig(t, content))
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.RateLimit == nil || cfg.RateLimit.RatePerSecond != 5 || cfg.RateLimit.Burst != 10 {
+		t.Errorf("RateLimit = %+v, want {5 10}", cfg.RateLimit)
+	}
+}

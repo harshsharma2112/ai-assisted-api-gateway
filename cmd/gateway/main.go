@@ -19,6 +19,7 @@ import (
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/proxy"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/ratelimit"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/router"
 )
 
@@ -49,14 +50,21 @@ func run() error {
 	reg := prometheus.NewRegistry()
 	metrics := middleware.NewMetrics(reg)
 
-	// Order matters: request id first (so everything can log it), then the route
-	// is resolved once, then logging and metrics see the route, then the proxy.
-	gateway := middleware.Chain(proxyHandler,
+	// Order matters: request id first (so everything can log it), then the route is
+	// resolved once, then logging and metrics (so rejected requests are still seen),
+	// then the rate limiter, then the proxy.
+	mws := []middleware.Middleware{
 		middleware.RequestID,
 		middleware.ResolveRoute(router.New(cfg.Routes)),
 		middleware.Logging(logger),
 		metrics.Middleware(),
-	)
+	}
+	if rl := cfg.RateLimit; rl != nil {
+		limiter := ratelimit.NewTokenBucket(nil)
+		mws = append(mws, middleware.RateLimit(limiter, ratelimit.Limit{Rate: rl.RatePerSecond, Burst: rl.Burst}))
+		log.Printf("rate limit: %.2f requests/second, burst %d, per client and route", rl.RatePerSecond, rl.Burst)
+	}
+	gateway := middleware.Chain(proxyHandler, mws...)
 
 	// /metrics is served directly and never proxied or counted.
 	mux := http.NewServeMux()

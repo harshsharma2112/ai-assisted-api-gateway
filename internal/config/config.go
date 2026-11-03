@@ -16,11 +16,19 @@ type Route struct {
 	Upstream   string `json:"upstream"`
 }
 
+// CircuitBreaker configures the per-route circuit breaker. It is optional.
+type CircuitBreaker struct {
+	FailureThreshold int     `json:"failure_threshold"`
+	OpenSeconds      float64 `json:"open_seconds"`
+	MaxProbes        int     `json:"max_probes"`
+}
+
 // Config is the gateway's top-level configuration.
 type Config struct {
-	ListenAddr string     `json:"listen_addr"`
-	RateLimit  *RateLimit `json:"rate_limit,omitempty"`
-	Routes     []Route    `json:"routes"`
+	ListenAddr     string          `json:"listen_addr"`
+	RateLimit      *RateLimit      `json:"rate_limit,omitempty"`
+	CircuitBreaker *CircuitBreaker `json:"circuit_breaker,omitempty"`
+	Routes         []Route         `json:"routes"`
 }
 
 // RateLimit configures per-client rate limiting. It is optional.
@@ -43,6 +51,17 @@ func (c Config) Validate() error {
 		}
 		if rl.Burst < 1 {
 			return errors.New("rate_limit.burst must be at least 1")
+		}
+	}
+	if cb := c.CircuitBreaker; cb != nil {
+		if cb.FailureThreshold < 1 {
+			return errors.New("circuit_breaker.failure_threshold must be at least 1")
+		}
+		if cb.OpenSeconds <= 0 {
+			return errors.New("circuit_breaker.open_seconds must be greater than 0")
+		}
+		if cb.MaxProbes < 1 {
+			return errors.New("circuit_breaker.max_probes must be at least 1")
 		}
 	}
 	names := make(map[string]bool)

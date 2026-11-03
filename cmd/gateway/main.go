@@ -16,6 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/breaker"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/proxy"
@@ -63,6 +64,16 @@ func run() error {
 		limiter := ratelimit.NewTokenBucket(nil)
 		mws = append(mws, middleware.RateLimit(limiter, ratelimit.Limit{Rate: rl.RatePerSecond, Burst: rl.Burst}))
 		log.Printf("rate limit: %.2f requests/second, burst %d, per client and route", rl.RatePerSecond, rl.Burst)
+	}
+	if cb := cfg.CircuitBreaker; cb != nil {
+		breakers := middleware.NewBreakers(cfg.Routes, breaker.Config{
+			FailureThreshold: cb.FailureThreshold,
+			OpenDuration:     time.Duration(cb.OpenSeconds * float64(time.Second)),
+			MaxProbes:        cb.MaxProbes,
+		}, nil)
+		breakers.RegisterMetrics(reg)
+		mws = append(mws, middleware.CircuitBreaker(breakers))
+		log.Printf("circuit breaker: opens after %d failures, stays open %.1fs, %d probes", cb.FailureThreshold, cb.OpenSeconds, cb.MaxProbes)
 	}
 	gateway := middleware.Chain(proxyHandler, mws...)
 

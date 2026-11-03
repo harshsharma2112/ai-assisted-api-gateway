@@ -174,6 +174,50 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "valid circuit breaker",
+			cfg: Config{
+				ListenAddr:     ":8080",
+				CircuitBreaker: &CircuitBreaker{FailureThreshold: 5, OpenSeconds: 10, MaxProbes: 2},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "circuit breaker with zero threshold",
+			cfg: Config{
+				ListenAddr:     ":8080",
+				CircuitBreaker: &CircuitBreaker{FailureThreshold: 0, OpenSeconds: 10, MaxProbes: 2},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "circuit breaker with zero open seconds",
+			cfg: Config{
+				ListenAddr:     ":8080",
+				CircuitBreaker: &CircuitBreaker{FailureThreshold: 5, OpenSeconds: 0, MaxProbes: 2},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "circuit breaker with zero probes",
+			cfg: Config{
+				ListenAddr:     ":8080",
+				CircuitBreaker: &CircuitBreaker{FailureThreshold: 5, OpenSeconds: 10, MaxProbes: 0},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

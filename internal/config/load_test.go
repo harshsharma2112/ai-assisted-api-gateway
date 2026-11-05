@@ -100,3 +100,20 @@ func TestLoadRateLimit(t *testing.T) {
 		t.Errorf("RateLimit = %+v, want {5 10}", cfg.RateLimit)
 	}
 }
+
+func TestLoadEvents(t *testing.T) {
+	content := `{
+  "listen_addr": ":8080",
+  "events": {"brokers": ["localhost:19092"], "topic": "gateway.requests", "sample_rate": 0.5},
+  "routes": [
+    {"name": "orders", "path_prefix": "/orders", "upstream": "http://localhost:9001"}
+  ]
+}`
+	cfg, err := Load(writeConfig(t, content))
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.Events == nil || cfg.Events.Topic != "gateway.requests" || cfg.Events.SampleRate != 0.5 || len(cfg.Events.Brokers) != 1 {
+		t.Errorf("Events = %+v, want topic gateway.requests, rate 0.5, one broker", cfg.Events)
+	}
+}

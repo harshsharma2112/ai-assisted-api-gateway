@@ -113,7 +113,6 @@ func Logging(logger *slog.Logger) Middleware {
 			next.ServeHTTP(sw, r)
 			logger.Info("request",
 				"request_id", IDFromContext(r.Context()),
-				"request_id", IDFromContext(r.Context()),
 				"route", routeLabel(r.Context()),
 				"method", r.Method,
 				"path", r.URL.Path,

@@ -218,6 +218,72 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "valid events",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Brokers: []string{"localhost:19092"}, Topic: "gateway.requests", SampleRate: 1},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "events without brokers",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Topic: "gateway.requests", SampleRate: 1},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "events with an empty broker address",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Brokers: []string{""}, Topic: "gateway.requests", SampleRate: 1},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "events without topic",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Brokers: []string{"localhost:19092"}, SampleRate: 1},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "events with sample rate zero",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Brokers: []string{"localhost:19092"}, Topic: "gateway.requests", SampleRate: 0},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "events with sample rate above one",
+			cfg: Config{
+				ListenAddr: ":8080",
+				Events:     &Events{Brokers: []string{"localhost:19092"}, Topic: "gateway.requests", SampleRate: 1.5},
+				Routes: []Route{
+					{Name: "orders", PathPrefix: "/orders", Upstream: "http://localhost:9001"},
+				},
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

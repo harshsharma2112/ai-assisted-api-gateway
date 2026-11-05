@@ -18,6 +18,7 @@ import (
 
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/breaker"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/events"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/proxy"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/ratelimit"
@@ -60,6 +61,7 @@ func run() error {
 		middleware.Logging(logger),
 		metrics.Middleware(),
 	}
+
 	if rl := cfg.RateLimit; rl != nil {
 		limiter := ratelimit.NewTokenBucket(nil)
 		mws = append(mws, middleware.RateLimit(limiter, ratelimit.Limit{Rate: rl.RatePerSecond, Burst: rl.Burst}))
@@ -74,6 +76,24 @@ func run() error {
 		breakers.RegisterMetrics(reg)
 		mws = append(mws, middleware.CircuitBreaker(breakers))
 		log.Printf("circuit breaker: opens after %d failures, stays open %.1fs, %d probes", cb.FailureThreshold, cb.OpenSeconds, cb.MaxProbes)
+	}
+	if ev := cfg.Events; ev != nil {
+		sink := events.NewKafkaSink(ev.Brokers, ev.Topic)
+		pub := events.NewPublisher(sink, events.Options{SampleRate: ev.SampleRate})
+		pub.RegisterMetrics(reg)
+		mws = append(mws, middleware.Events(pub))
+		// Runs when run() returns, which is after the server has stopped taking requests.
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := pub.Close(ctx); err != nil {
+				log.Printf("events: flush on shutdown: %v", err)
+			}
+			if err := sink.Close(); err != nil {
+				log.Printf("events: close sink: %v", err)
+			}
+		}()
+		log.Printf("events: publishing to %v topic %q, sample rate %.2f", ev.Brokers, ev.Topic, ev.SampleRate)
 	}
 	gateway := middleware.Chain(proxyHandler, mws...)
 

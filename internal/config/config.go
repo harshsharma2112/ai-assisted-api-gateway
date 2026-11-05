@@ -23,18 +23,26 @@ type CircuitBreaker struct {
 	MaxProbes        int     `json:"max_probes"`
 }
 
+// RateLimit configures per-client rate limiting. It is optional.
+type RateLimit struct {
+	RatePerSecond float64 `json:"rate_per_second"`
+	Burst         int     `json:"burst"`
+}
+
+// Events configures publishing of request events to Kafka. It is optional.
+type Events struct {
+	Brokers    []string `json:"brokers"`
+	Topic      string   `json:"topic"`
+	SampleRate float64  `json:"sample_rate"`
+}
+
 // Config is the gateway's top-level configuration.
 type Config struct {
 	ListenAddr     string          `json:"listen_addr"`
 	RateLimit      *RateLimit      `json:"rate_limit,omitempty"`
 	CircuitBreaker *CircuitBreaker `json:"circuit_breaker,omitempty"`
+	Events         *Events         `json:"events,omitempty"`
 	Routes         []Route         `json:"routes"`
-}
-
-// RateLimit configures per-client rate limiting. It is optional.
-type RateLimit struct {
-	RatePerSecond float64 `json:"rate_per_second"`
-	Burst         int     `json:"burst"`
 }
 
 // Validate reports whether the configuration is usable.
@@ -62,6 +70,22 @@ func (c Config) Validate() error {
 		}
 		if cb.MaxProbes < 1 {
 			return errors.New("circuit_breaker.max_probes must be at least 1")
+		}
+	}
+	if ev := c.Events; ev != nil {
+		if len(ev.Brokers) == 0 {
+			return errors.New("events.brokers must list at least one broker")
+		}
+		for _, b := range ev.Brokers {
+			if b == "" {
+				return errors.New("events.brokers must not contain an empty address")
+			}
+		}
+		if ev.Topic == "" {
+			return errors.New("events.topic is required")
+		}
+		if ev.SampleRate <= 0 || ev.SampleRate > 1 {
+			return errors.New("events.sample_rate must be greater than 0 and at most 1")
 		}
 	}
 	names := make(map[string]bool)

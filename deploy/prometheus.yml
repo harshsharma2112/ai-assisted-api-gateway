@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: gateway
+    static_configs:
+      # The gateway runs on your Mac, not in Docker. host.docker.internal is how
+      # a container on Docker Desktop reaches the host.
+      - targets: ["host.docker.internal:8080"]

@@ -9,15 +9,20 @@ import (
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/ratelimit"
 )
 
-// RateLimit rejects requests over the limit with 429 and a Retry-After header.
-// The key is route name plus client IP, so each client gets its own allowance on
-// each route. Unmatched paths share an "unmatched" allowance per client, which
-// also limits clients that scan unknown paths.
+// RateLimit applies one fixed limit to every route.
 func RateLimit(l ratelimit.Limiter, lim ratelimit.Limit) Middleware {
+	return RateLimitFunc(l, func(string) ratelimit.Limit { return lim })
+}
+
+// RateLimitFunc rejects requests over the limit with 429 and a Retry-After header. The
+// limit is looked up per request by route name, which lets a mitigation tighten one
+// route. The key is route name plus client IP, so each client gets its own allowance on
+// each route. Unmatched paths share an "unmatched" allowance per client.
+func RateLimitFunc(l ratelimit.Limiter, limitFor func(route string) ratelimit.Limit) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			key := routeLabel(r.Context()) + "|" + clientIP(r)
-			allowed, retryAfter := l.Allow(key, lim)
+			route := routeLabel(r.Context())
+			allowed, retryAfter := l.Allow(route+"|"+clientIP(r), limitFor(route))
 			if !allowed {
 				w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 				http.Error(w, "too many requests", http.StatusTooManyRequests)

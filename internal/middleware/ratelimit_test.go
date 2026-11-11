@@ -140,3 +140,25 @@ func TestRetryAfterSeconds(t *testing.T) {
 		}
 	}
 }
+func TestRateLimitFuncUsesPerRouteLimit(t *testing.T) {
+	base := ratelimit.Limit{Rate: 100, Burst: 100}
+	tight := ratelimit.Limit{Rate: 5, Burst: 5}
+	limitFor := func(route string) ratelimit.Limit {
+		if route == "orders" {
+			return tight
+		}
+		return base
+	}
+	fl := &fakeLimiter{allowed: true}
+	h := Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		ResolveRoute(testRouter()), RateLimitFunc(fl, limitFor))
+
+	serveFrom(h, "/orders/1", "1.2.3.4:5555")
+	if fl.gotLimit != tight {
+		t.Errorf("orders: limit = %+v, want the tightened %+v", fl.gotLimit, tight)
+	}
+	serveFrom(h, "/unknown", "1.2.3.4:5555")
+	if fl.gotLimit != base {
+		t.Errorf("unmatched: limit = %+v, want the base %+v", fl.gotLimit, base)
+	}
+}

@@ -20,9 +20,11 @@ import (
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/config"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/events"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/middleware"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/mitigation"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/proxy"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/ratelimit"
 	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/router"
+	"github.com/harshsharma2112/ai-assisted-api-gateway/internal/verdict"
 )
 
 func main() {
@@ -54,7 +56,7 @@ func run() error {
 
 	// Order matters: request id first (so everything can log it), then the route is
 	// resolved once, then logging and metrics (so rejected requests are still seen),
-	// then the rate limiter, then the proxy.
+	// then the rate limiter, the circuit breaker, the event publisher, and the proxy.
 	mws := []middleware.Middleware{
 		middleware.RequestID,
 		middleware.ResolveRoute(router.New(cfg.Routes)),
@@ -63,10 +65,55 @@ func run() error {
 	}
 
 	if rl := cfg.RateLimit; rl != nil {
+		base := ratelimit.Limit{Rate: rl.RatePerSecond, Burst: rl.Burst}
 		limiter := ratelimit.NewTokenBucket(nil)
-		mws = append(mws, middleware.RateLimit(limiter, ratelimit.Limit{Rate: rl.RatePerSecond, Burst: rl.Burst}))
+		limitFor := func(string) ratelimit.Limit { return base }
+
+		if m := cfg.Mitigation; m != nil && m.Enabled {
+			routeNames := make([]string, len(cfg.Routes))
+			for i, rt := range cfg.Routes {
+				routeNames[i] = rt.Name
+			}
+			store := verdict.NewRedisStore(m.RedisAddr)
+			refresher := mitigation.New(mitigation.Config{
+				Fetcher:      store,
+				Routes:       routeNames,
+				MaxStaleness: time.Duration(m.MaxStalenessSeconds * float64(time.Second)),
+				Logger:       logger,
+			})
+
+			rctx, rcancel := context.WithCancel(context.Background())
+			ticker := time.NewTicker(time.Duration(m.RefreshSeconds * float64(time.Second)))
+			refresherDone := make(chan struct{})
+			go func() {
+				defer close(refresherDone)
+				refresher.Run(rctx, ticker.C)
+			}()
+			// Stop the refresher first, then close the client it uses.
+			defer func() {
+				rcancel()
+				ticker.Stop()
+				<-refresherDone
+				if err := store.Close(); err != nil {
+					log.Printf("mitigation: close Redis client: %v", err)
+				}
+			}()
+
+			mit := mitigation.NewMitigator(base, mitigation.Policy{
+				Factor: m.Factor, MinRate: m.MinRatePerSecond, MinBurst: m.MinBurst,
+			}, refresher)
+			limitFor = mit.LimitFor
+			mitigation.RegisterMetrics(reg, routeNames, refresher.Active)
+			log.Printf("mitigation: enabled, an elevated route gets %.0f%% of its limit (floor %.1f/s, burst %d), verdicts read every %.1fs, ignored when older than %.1fs",
+				m.Factor*100, m.MinRatePerSecond, m.MinBurst, m.RefreshSeconds, m.MaxStalenessSeconds)
+		} else if cfg.Mitigation != nil {
+			log.Printf("mitigation: disabled by the kill switch")
+		}
+
+		mws = append(mws, middleware.RateLimitFunc(limiter, limitFor))
 		log.Printf("rate limit: %.2f requests/second, burst %d, per client and route", rl.RatePerSecond, rl.Burst)
 	}
+
 	if cb := cfg.CircuitBreaker; cb != nil {
 		breakers := middleware.NewBreakers(cfg.Routes, breaker.Config{
 			FailureThreshold: cb.FailureThreshold,
@@ -77,6 +124,9 @@ func run() error {
 		mws = append(mws, middleware.CircuitBreaker(breakers))
 		log.Printf("circuit breaker: opens after %d failures, stays open %.1fs, %d probes", cb.FailureThreshold, cb.OpenSeconds, cb.MaxProbes)
 	}
+
+	// Events come after the limiter and the breaker: only requests that reached the upstream
+	// are published, so the gateway's own rejections never look like upstream errors.
 	if ev := cfg.Events; ev != nil {
 		sink := events.NewKafkaSink(ev.Brokers, ev.Topic)
 		pub := events.NewPublisher(sink, events.Options{SampleRate: ev.SampleRate})
@@ -95,6 +145,7 @@ func run() error {
 		}()
 		log.Printf("events: publishing to %v topic %q, sample rate %.2f", ev.Brokers, ev.Topic, ev.SampleRate)
 	}
+
 	gateway := middleware.Chain(proxyHandler, mws...)
 
 	// /metrics is served directly and never proxied or counted.
